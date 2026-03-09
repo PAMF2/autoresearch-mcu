@@ -1,89 +1,251 @@
-# autoresearch
+# MCU Humanoid Colab
 
-![teaser](progress.png)
+Autoresearch-style MCU repository for single-GPU experimentation on a fixed real LIBERO-derived benchmark.
 
-*One day, frontier AI research used to be done by meat computers in between eating, sleeping, having other fun, and synchronizing once in a while using sound wave interconnect in the ritual of "group meeting". That era is long gone. Research is now entirely the domain of autonomous swarms of AI agents running across compute cluster megastructures in the skies. The agents claim that we are now in the 10,205th generation of the code base, in any case no one could tell if that's right or wrong as the "code" is now a self-modifying binary that has grown beyond human comprehension. This repo is the story of how it all began. -@karpathy, March 2026*.
+`vision-only retrieval < multimodal retrieval < temporal skill-chunk retrieval < predictive reranking`
 
-The idea: give an AI agent a small but real LLM training setup and let it experiment autonomously overnight. It modifies the code, trains for 5 minutes, checks if the result improved, keeps or discards, and repeats. You wake up in the morning to a log of experiments and (hopefully) a better model. The training code here is a simplified single-GPU implementation of [nanochat](https://github.com/karpathy/nanochat). The core idea is that you're not touching any of the Python files like you normally would as a researcher. Instead, you are programming the `program.md` Markdown files that provide context to the AI agents and set up your autonomous research org. The default `program.md` in this repo is intentionally kept as a bare bones baseline, though it's obvious how one would iterate on it over time to find the "research org code" that achieves the fastest research progress, how you'd add more agents to the mix, etc. A bit more context on this project is here in this [tweet](https://x.com/karpathy/status/2029701092347630069).
+The root flow is intentionally modeled after Karpathy's `autoresearch`:
 
-## How it works
+- `prepare.py` sets up the fixed benchmark and runtime files. Do not modify.
+- `train.py` is the single file the agent edits.
+- `program.md` contains the agent instructions.
 
-The repo is deliberately kept small and only really has a three files that matter:
+There is also a larger module tree under `src/` and `scripts/` for one-off benchmarking and utilities, but the main autonomous-research loop lives at the repository root.
 
-- **`prepare.py`** — fixed constants, one-time data prep (downloads training data, trains a BPE tokenizer), and runtime utilities (dataloader, evaluation). Not modified.
-- **`train.py`** — the single file the agent edits. Contains the full GPT model, optimizer (Muon + AdamW), and training loop. Everything is fair game: architecture, hyperparameters, optimizer, batch size, etc. **This file is edited and iterated on by the agent**.
-- **`program.md`** — baseline instructions for one agent. Point your agent here and let it go. **This file is edited and iterated on by the human**.
+## Layout
 
-By design, training runs for a **fixed 5-minute time budget** (wall clock, excluding startup/compilation), regardless of the details of your compute. The metric is **val_bpb** (validation bits per byte) — lower is better, and vocab-size-independent so architectural changes are fairly compared.
+```text
+mcu_humanoid_colab/
+  workspace/
+  sample_data/
+  prepare.py
+  train.py
+  program.md
+  bootstrap.py
+  pyproject.toml
+  results.tsv
+  configs/
+  notebooks/
+  results/
+  scripts/
+  src/mcu_humanoid_colab/
+  requirements.txt
+  README.md
+```
 
-## Quick start
+## Root Autoresearch Flow
 
-**Requirements:** A single NVIDIA GPU (tested on H100), Python 3.10+, [uv](https://docs.astral.sh/uv/).
+Quick start requirements:
+
+- Python 3.10+
+- `uv`
+- a single NVIDIA GPU
+
+Root workflow:
 
 ```bash
-
-# 1. Install uv project manager (if you don't already have it)
-curl -LsSf https://astral.sh/uv/install.sh | sh
-
-# 2. Install dependencies
 uv sync
-
-# 3. Download data and train tokenizer (one-time, ~2 min)
 uv run prepare.py
-
-# 4. Manually run a single training experiment (~5 min)
 uv run train.py
 ```
 
-If the above commands all work ok, your setup is working and you can go into autonomous research mode.
+If the above commands work, the repo is ready for autonomous research mode.
 
-## Running the agent
+The fixed benchmark for the root flow is:
 
-Simply spin up your Claude/Codex or whatever you want in this repo (and disable all permissions), then you can prompt something like:
+- `sample_data/libero_real_sample.npz`
+- `sample_data/libero_real_config.json`
 
+The root outputs are:
+
+- `workspace/active_config.json`
+- `workspace/progress.log`
+- `results.tsv`
+- `run.log`
+
+To initialize baseline in one step:
+
+```bash
+uv run bootstrap.py
 ```
-Hi have a look at program.md and let's kick off a new experiment! let's do the setup first.
+
+Then open your agent in this repo and tell it:
+
+```text
+Read program.md and follow it exactly.
 ```
 
-The `program.md` file is essentially a super lightweight "skill".
+## Supporting Modules
 
-## Project structure
+- Config-driven runs instead of a single monolithic script
+- Separate modules for data, synthetic benchmark, memory bank, models, and experiment loop
+- A dedicated `scripts/run_experiment.py` entrypoint for Colab
+- A notebook scaffold ready to upload and run
+- An `npz` dataset adapter so you can plug real data into the same schema later
+- Synthetic dataset export to `.npz`
+- Dataset validation before running long Colab jobs
 
+## Scripted Benchmark Quickstart
+
+From the project root:
+
+```bash
+python scripts/run_experiment.py --config configs/smoke.json --output results/smoke.json --cpu
 ```
-prepare.py      — constants, data prep + runtime utilities (do not modify)
-train.py        — model, optimizer, training loop (agent modifies this)
-program.md      — agent instructions
-pyproject.toml  — dependencies
+
+Full synthetic run:
+
+```bash
+python scripts/run_experiment.py --config configs/default.json --output results/default.json --cpu
 ```
 
-## Design choices
+Local install with PyTorch:
 
-- **Single file to modify.** The agent only touches `train.py`. This keeps the scope manageable and diffs reviewable.
-- **Fixed time budget.** Training always runs for exactly 5 minutes, regardless of your specific platform. This means you can expect approx 12 experiments/hour and approx 100 experiments while you sleep. There are two upsides of this design decision. First, this makes experiments directly comparable regardless of what the agent changes (model size, batch size, architecture, etc). Second, this means that autoresearch will find the most optimal model for your platform in that time budget. The downside is that your runs (and results) become not comparable to other people running on other compute platforms.
-- **Self-contained.** No external dependencies beyond PyTorch and a few small packages. No distributed training, no complex configs. One GPU, one file, one metric.
+```bash
+pip install -r requirements-local.txt
+```
 
-## Platform support
+Export a schema-correct synthetic `.npz`:
 
-This code currently requires that you have a single NVIDIA GPU. In principle it is quite possible to support CPU, MPS and other platforms but this would also bloat the code. I'm not 100% sure that I want to take this on personally right now. People can reference (or have their agents reference) the full/parent nanochat repository that has wider platform support and shows the various solutions (e.g. a Flash Attention 3 kernels fallback implementation, generic device support, autodetection, etc.), feel free to create forks or discussions for other platforms and I'm happy to link to them here in the README in some new notable forks section or etc.
+```bash
+python scripts/export_synthetic_npz.py --output data/synthetic_humanoid.npz
+```
 
-Seeing as there seems to be a lot of interest in tinkering with autoresearch on much smaller compute platforms than an H100, a few extra words. If you're going to try running autoresearch on smaller computers (Macbooks etc.), I'd recommend one of the forks below. On top of this, here are some recommendations for how to tune the defaults for much smaller models for aspiring forks:
+Validate a real `.npz` before training:
 
-1. To get half-decent results I'd use a dataset with a lot less entropy, e.g. this [TinyStories dataset](https://huggingface.co/datasets/karpathy/tinystories-gpt4-clean). These are GPT-4 generated short stories. Because the data is a lot narrower in scope, you will see reasonable results with a lot smaller models (if you try to sample from them after training).
-2. You might experiment with decreasing `vocab_size`, e.g. from 8192 down to 4096, 2048, 1024, or even - simply byte-level tokenizer with 256 possibly bytes after utf-8 encoding.
-3. In `prepare.py`, you'll want to lower `MAX_SEQ_LEN` a lot, depending on the computer even down to 256 etc. As you lower `MAX_SEQ_LEN`, you may want to experiment with increasing `DEVICE_BATCH_SIZE` in `train.py` slightly to compensate. The number of tokens per fwd/bwd pass is the product of these two.
-4. Also in `prepare.py`, you'll want to decrease `EVAL_TOKENS` so that your validation loss is evaluated on a lot less data.
-5. In `train.py`, the primary single knob that controls model complexity is the `DEPTH` (default 8, here). A lot of variables are just functions of this, so e.g. lower it down to e.g. 4.
-6. You'll want to most likely use `WINDOW_PATTERN` of just "L", because "SSSL" uses alternating banded attention pattern that may be very inefficient for you. Try it.
-7. You'll want to lower `TOTAL_BATCH_SIZE` a lot, but keep it powers of 2, e.g. down to `2**14` (~16K) or so even, hard to tell.
+```bash
+python scripts/validate_npz.py --dataset data/your_dataset.npz
+```
 
-I think these would be the reasonable hyperparameters to play with. Ask your favorite coding agent for help and copy paste them this guide, as well as the full source code.
+Run the benchmark across multiple seeds:
 
-## Notable forks
+```bash
+python scripts/run_multiseed.py --config configs/default.json --output results/multiseed_default.json --cpu
+```
 
-- [miolini/autoresearch-macos](https://github.com/miolini/autoresearch-macos) (MacOS)
-- [trevin-creator/autoresearch-mlx](https://github.com/trevin-creator/autoresearch-mlx) (MacOS)
-- [jsegov/autoresearch-win-rtx](https://github.com/jsegov/autoresearch-win-rtx) (Windows)
+Build a real `.npz` from local parquet episodes with embedded images:
 
-## License
+```bash
+python scripts/build_real_npz.py --dataset-dir path/to/libero_train --output results/libero_real.npz --config-output results/libero_real_config.json
+```
 
-MIT
+Build a real `.npz` directly from the downloaded NVIDIA `GR00T-Teleop-G1` dataset:
+
+```bash
+python scripts/inspect_gr00t_dataset.py --dataset-dir /content/nvidia_g1
+python scripts/build_gr00t_npz.py --dataset-dir /content/nvidia_g1 --output results/groot_real.npz --config-output results/groot_real_config.json --max-episodes 64
+python scripts/validate_npz.py --dataset results/groot_real.npz
+python scripts/run_experiment.py --config results/groot_real_config.json --dataset-path results/groot_real.npz --output results/groot_real_run.json
+python scripts/plot_results.py --input results/groot_real_run.json --output results/groot_real_run_plot.png
+```
+
+Build a single-task GR00T dataset:
+
+```bash
+python scripts/inspect_gr00t_dataset.py --dataset-dir /content/nvidia_g1/g1-pick-apple
+python scripts/build_gr00t_npz.py --dataset-dir /content/nvidia_g1/g1-pick-apple --output results/groot_apple.npz --config-output results/groot_apple_config.json --max-episodes 128
+python scripts/run_experiment.py --config results/groot_apple_config.json --dataset-path results/groot_apple.npz --output results/groot_apple_run.json
+```
+
+Leave-one-task-out generalization from a combined GR00T dataset:
+
+```bash
+python scripts/run_leave_one_out.py --config results/groot_real_256_config.json --dataset-path results/groot_real_256.npz --output results/groot_leave_one_out.json
+```
+
+Cross-task generalization matrix from per-task GR00T configs:
+
+```bash
+python scripts/run_cross_task_matrix.py \
+  --task-config apple=results/groot_apple_config.json \
+  --task-config grapes=results/groot_grapes_config.json \
+  --task-config pear=results/groot_pear_config.json \
+  --task-config starfruit=results/groot_starfruit_config.json \
+  --output results/groot_cross_task.json
+```
+
+Run the bundled real-data sample from GitHub:
+
+```bash
+python scripts/validate_npz.py --dataset sample_data/libero_real_sample.npz
+python scripts/run_experiment.py --config sample_data/libero_real_config.json --dataset-path sample_data/libero_real_sample.npz --output results/libero_real_run.json
+python scripts/run_multiseed.py --config sample_data/libero_real_config.json --dataset-path sample_data/libero_real_sample.npz --output results/libero_real_multiseed.json
+```
+
+Run the bundled medium real-data sample from GitHub:
+
+```bash
+python scripts/validate_npz.py --dataset sample_data/libero_real_medium.npz
+python scripts/run_experiment.py --config sample_data/libero_real_medium_config.json --dataset-path sample_data/libero_real_medium.npz --output results/libero_real_medium_run.json
+python scripts/run_multiseed.py --config sample_data/libero_real_medium_config.json --dataset-path sample_data/libero_real_medium.npz --output results/libero_real_medium_multiseed.json
+python scripts/plot_results.py --input results/libero_real_medium_multiseed.json --output results/libero_real_medium_plot.png
+```
+
+## Colab workflow
+
+1. Upload this folder to `/content/mcu_humanoid_colab`.
+2. Open `notebooks/MCU_Humanoid_Colab.ipynb`.
+3. Run the setup cell.
+4. Run the smoke config first.
+5. If the baseline table looks sane, run the default config.
+
+Note for Colab:
+
+- `requirements.txt` intentionally avoids reinstalling `torch`, so Colab keeps its preinstalled CUDA build.
+- If you see `torch ... +cpu`, your environment is using a CPU-only wheel even if the runtime type is GPU.
+
+## Current benchmark stages
+
+The synthetic benchmark gives you four controllers:
+
+1. `vision_only`
+2. `multimodal_instant`
+3. `chunk_only`
+4. `chunk_world_model`
+
+Interpretation:
+
+- `vision_only` should be clearly worst
+- `multimodal_instant` should improve by using proprio, contact, and phase
+- `chunk_only` should improve whenever hidden dynamics make single-step retrieval ambiguous
+- `chunk_world_model` is the experimental predictive reranker. If it underperforms, the retrieval prior is still stronger than the predictive model.
+
+## Real dataset schema
+
+When you move from synthetic to real humanoid data, prepare an `.npz` with:
+
+- `vision`: `[N, T, Dv]`
+- `proprio`: `[N, T, Dp]`
+- `contact`: `[N, T, Dc]`
+- `phase`: `[N, T, 2]`
+- `command`: `[N, T, Dcmd]`
+- `action`: `[N, T, Da]`
+- `state`: `[N, T, Ds]`
+
+Optional:
+
+- `skill`: `[N, T]`
+- `context`: `[N, T, Dcxt]`
+- `phase_scalar`: `[N, T]`
+
+You can start from `configs/npz_template.json` and override `--dataset-path`.
+
+## Practical real-data path
+
+If you already have LeRobot-style parquet files with embedded images, the shortest path is:
+
+1. convert parquet to `.npz` with `scripts/build_real_npz.py`
+2. validate it with `scripts/validate_npz.py`
+3. run `scripts/run_experiment.py` or `scripts/run_multiseed.py` using the generated config
+
+The easiest local starting point in this workspace is `REAL/libero_train`, because it already contains image bytes inside the parquet rows.
+
+For quick tests directly from GitHub, use the bundled `sample_data/libero_real_sample.npz`.
+
+## Safe paper claim
+
+Use this claim first:
+
+`Retrieval-based control improves when memory keys include multimodal temporal context and when actions are retrieved as skill chunks rather than isolated motor commands.`
+
+Only upgrade the claim on the world model after its ablation is stable.
