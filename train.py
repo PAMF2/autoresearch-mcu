@@ -21,7 +21,7 @@ from prepare import (
     PredictiveBundle,
     EpisodeBatch,
     ExperimentConfig,
-    build_predictive_bundle,
+    build_predictive_bundle as build_runtime_predictive_bundle,
     flatten_history,
     load_active_config,
     load_runtime,
@@ -262,7 +262,7 @@ def build_predictive_bundle(
 ) -> PredictiveBundle | None:
     if knobs.retrieval_mode != "chunk_world_model" and not knobs.use_world_model and not knobs.use_chunk_decoder:
         return None
-    return build_predictive_bundle(
+    return build_runtime_predictive_bundle(
         train_episodes=train_episodes,
         config=config,
         world_model_epochs=knobs.world_model_epochs,
